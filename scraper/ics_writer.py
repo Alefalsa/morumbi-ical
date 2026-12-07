@@ -108,15 +108,15 @@ def build_calendar(games: Iterable[GameEvent], shows: Iterable[ShowEvent]) -> Ca
     return cal
 
 
-def read_show_sources(path: str, min_date: date) -> list[str]:
+def read_show_sources(path: str, min_date: date) -> dict[str, list[date]]:
     try:
         content = Path(path).read_bytes()
     except FileNotFoundError:
-        return []
+        return {}
     calendar = Calendar.from_ical(content)
     if calendar.errors:
         raise ValueError(f"Calendário anterior inválido: {calendar.errors}")
-    sources: set[str] = set()
+    sources: dict[str, set[date]] = {}
     for event in calendar.walk("VEVENT"):
         if not str(event.get("uid", "")).startswith("show-"):
             continue
@@ -134,18 +134,19 @@ def read_show_sources(path: str, min_date: date) -> list[str]:
                 url = legacy.group(1)
         if not url:
             raise ValueError("Show anterior sem URL da fonte.")
-        sources.add(url)
+        sources.setdefault(url, set())
     cancellations = calendar.get("x-morumbi-cancelled-source", [])
     if not isinstance(cancellations, list):
         cancellations = [cancellations]
     for value in cancellations:
         day_text, url = vText.from_ical(str(value)).split(" ", 1)
-        if date.fromisoformat(day_text) >= min_date:
-            sources.add(url)
-    return sorted(
-        url for url in sources
+        day = date.fromisoformat(day_text)
+        if day >= min_date:
+            sources.setdefault(url, set()).add(day)
+    return {
+        url: sorted(sources[url]) for url in sorted(sources)
         if urlparse(url).hostname in ("www.saopaulofc.net", "saopaulofc.net")
-    )
+    }
 
 
 def write_ics(cal: Calendar, path: str) -> None:

@@ -30,10 +30,14 @@ a atualização para preservar o calendário anterior.
 
 Avisos reconhecidos de cancelamento/adiamento não viram shows. Eles removem
 eventos associados pelo link da fonte ou pela data e pelos termos específicos
-do título; anúncios publicados em dias posteriores ao aviso não são removidos
-por ele. Os links dos avisos oficiais ficam nos metadados até as datas
-afetadas passarem, evitando que um anúncio antigo reapareça quando o aviso
-sair das páginas recentes. Fontes de eventos cadastrados manualmente também
+do título. Quando o aviso informa datas, apenas essas apresentações são
+removidas, mesmo que o link seja de um anúncio com vários shows. Anúncios
+publicados depois do aviso não são removidos por ele; a comparação considera
+hora e fuso (São Paulo quando o metadado não informa fuso). Os links e as
+datas afetadas dos avisos oficiais ficam nos metadados até essas datas
+passarem, inclusive para avisos que não repetem a data do anúncio original.
+Isso evita que um anúncio antigo reapareça quando o aviso sair das páginas
+recentes. Fontes de eventos cadastrados manualmente também
 são consultadas novamente; eventos cancelados/adiados na API do Ticketmaster
 são ignorados. Um adiamento não inventa uma nova data: ela precisa constar
 de um anúncio válido ou da API.
@@ -138,7 +142,9 @@ o scraper não consegue garantir que todos os eventos foram reconhecidos.
 - Datas sem ano usam a data de publicação da notícia como referência, nunca
   a data de cada nova execução. Sem metadados de publicação, exigimos ano
   explícito na data extraída; relatos retrospectivos reconhecidos são
-  descartados. Cancelamentos e datas em texto livre continuam sendo
+  descartados por frase, sem excluir um anúncio futuro só porque ele também
+  cita apresentações passadas. Títulos retrospectivos continuam sendo
+  descartados integralmente. Cancelamentos e datas em texto livre continuam sendo
   heurísticos: avisos sem ligação, identidade ou data suficientes podem
   exigir ajuste manual. Uma notícia que não foi descoberta antes de sair
   da janela de páginas recentes ainda pode passar despercebida.

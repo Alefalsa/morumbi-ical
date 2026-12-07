@@ -25,7 +25,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, asdict
 from datetime import datetime, date as date_cls, timedelta
-from typing import Iterable, Optional
+from typing import Optional
+from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
 import requests
@@ -236,6 +237,10 @@ def _is_cancelled_article(article: Article) -> bool:
     return bool(_CANCELLED_RE.search(text))
 
 
+def _publication_timestamp(value: datetime) -> float:
+    return value.replace(tzinfo=value.tzinfo or ZoneInfo("America/Sao_Paulo")).timestamp()
+
+
 def _preprocess_for_dateparser(text: str) -> str:
     """dateparser.search tem um bug conhecido: a palavra 'dia'/'dias' antes
     de um número (comum em PT-BR: 'no dia 25 de abril') faz a busca de
@@ -258,7 +263,7 @@ def _extract_dates(
     # Skip if body is too short or looks like legal/policy content
     if len(body) < 50:
         return []
-    if _RETROSPECTIVE_RE.search(f"{title}. {body}"):
+    if _RETROSPECTIVE_RE.search(title):
         return []
     
     body_lower = body.lower()
@@ -266,6 +271,10 @@ def _extract_dates(
         return []
     
     text = _preprocess_for_dateparser(f"{title}. {body}")
+    text = " ".join(
+        sentence for sentence in re.split(r"(?<=[.!?])\s+|\n+", text)
+        if not _RETROSPECTIVE_RE.search(sentence)
+    )
     settings = {
         "PREFER_DATES_FROM": "future",
         "STRICT_PARSING": False,
@@ -311,7 +320,7 @@ def _extract_dates(
 def get_show_candidates(
     max_pages: int = MAX_PAGES_DEFAULT,
     min_date: Optional[date_cls] = None,
-    known_sources: Iterable[str] = (),
+    known_sources: Optional[dict[str, list[date_cls]]] = None,
 ) -> list[ShowEvent]:
     """Varre notícias de eventos e retorna candidatos a evento (TENTATIVE).
 
@@ -323,6 +332,7 @@ def get_show_candidates(
     """
     session = get_session()
     min_date = min_date or date_cls.today()
+    known_sources = known_sources or {}
 
     posts = _fetch_listing_pages(session, max_pages=max_pages)
     logger.info("Posts de 'Eventos' encontrados: %d", len(posts))
@@ -354,6 +364,10 @@ def get_show_candidates(
 
         dates = _extract_dates(title, body, article.published_at, min_date=min_date)
         if _is_cancelled_article(article):
+            if not dates:
+                dates = sorted({
+                    day for day in known_sources.get(url, []) if day >= min_date
+                })
             notices.append((url, article, dates))
             continue
         confidence = _confidence_for(text_lower)
@@ -405,12 +419,13 @@ def get_show_candidates(
         for event in candidates:
             original = articles.get(event.source_url)
             if original and original.published_at and article.published_at:
-                if original.published_at.date() > article.published_at.date():
+                if _publication_timestamp(original.published_at) > _publication_timestamp(article.published_at):
                     continue
             linked = event.source_url == url or event.source_url in article.links
             terms = _title_terms(event.title)
             named = bool(terms) and terms <= _title_terms(article.title)
-            if linked or (event.date in dates and named):
+            matches_date = event.date in dates
+            if (linked and (not dates or matches_date)) or (named and matches_date):
                 matched.append(event)
         removed = {event.uid_key for event in matched}
         candidates = [event for event in candidates if event.uid_key not in removed]

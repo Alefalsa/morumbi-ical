@@ -45,6 +45,18 @@ class ArticleDatesTest(unittest.TestCase):
             explicit = body.replace("janeiro", "janeiro de 2027")
             self.assertEqual([date(2027, 1, 20)], _extract_dates("Show", explicit, None))
 
+    def test_historical_background_does_not_hide_a_new_announcement(self) -> None:
+        body = (
+            "O MorumBIS recebeu um grande show em 20 de janeiro. "
+            "BTS fará novo show em 20 de dezembro de 2026, com venda de ingressos aberta."
+        )
+        with patch("scraper.shows.date_cls") as clock:
+            clock.today.return_value = date(2026, 12, 7)
+            self.assertEqual(
+                [date(2026, 12, 20)],
+                _extract_dates("BTS anuncia novo show", body, datetime(2026, 12, 1)),
+            )
+
 
 class ShowTrackingTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -82,7 +94,7 @@ class ShowTrackingTest(unittest.TestCase):
         self.addCleanup(dates.stop)
 
     def test_known_future_announcement_is_revalidated_outside_discovery_window(self) -> None:
-        events = get_show_candidates(known_sources=[self.announcement])
+        events = get_show_candidates(known_sources={self.announcement: []})
         self.assertEqual({self.announcement, self.other}, {event.source_url for event in events})
 
     def test_cancellation_reconciles_matching_news_and_curated_events_only(self) -> None:
@@ -137,6 +149,32 @@ class ShowTrackingTest(unittest.TestCase):
         events = get_show_candidates()
         self.assertEqual([self.announcement], [event.source_url for event in events if not event.cancelled])
 
+    def test_same_day_confirmations_are_ordered_by_time_and_timezone(self) -> None:
+        for confirmed_at, cancelled_at, active in (
+            ("2026-12-05T15:00:00", "2026-12-05T10:00:00", True),
+            ("2026-12-05T15:00:00-03:00", "2026-12-05T15:00:00+00:00", True),
+            ("2026-12-05T10:00:00-03:00", "2026-12-05T15:00:00+00:00", False),
+            ("2026-12-05T15:00:00", "2026-12-05T15:00:00+00:00", True),
+        ):
+            with self.subTest(confirmed_at=confirmed_at, cancelled_at=cancelled_at):
+                self.articles[self.announcement].published_at = datetime.fromisoformat(confirmed_at)
+                self.articles[self.notice].published_at = datetime.fromisoformat(cancelled_at)
+                self.listing.return_value = [("Leia agora", self.announcement), ("Leia agora", self.notice)]
+                events = get_show_candidates()
+                self.assertEqual(active, any(not event.cancelled for event in events))
+
+    def test_linked_notice_cancels_only_its_explicit_date(self) -> None:
+        self.articles[self.announcement].body = (
+            "O show de BTS acontece em 20 de dezembro de 2026 no MorumBIS. "
+            "Outro show acontece em 21 de dezembro de 2026 no MorumBIS."
+        )
+        self.articles[self.notice].links = (self.announcement,)
+        self.listing.return_value = [("Leia agora", self.announcement), ("Leia agora", self.notice)]
+        for known in ({}, {self.notice: [date(2026, 12, 20), date(2026, 12, 21)]}):
+            with self.subTest(known=known):
+                events = get_show_candidates(known_sources=known)
+                self.assertEqual([date(2026, 12, 21)], [event.date for event in events if not event.cancelled])
+
     def test_notice_link_reconciles_a_renamed_announcement_without_a_date(self) -> None:
         self.articles[self.notice] = Article(
             "Apresentação cancelada",
@@ -158,8 +196,33 @@ class ShowTrackingTest(unittest.TestCase):
                     del calendar.walk("VEVENT")[0]["url"]
                 output = Path(directory) / "calendar.ics"
                 output.write_bytes(calendar.to_ical())
-                self.assertEqual([self.announcement], read_show_sources(str(output), date(2026, 12, 7)))
-                self.assertEqual([], read_show_sources(str(output), date(2026, 12, 21)))
+                self.assertEqual({self.announcement: []}, read_show_sources(str(output), date(2026, 12, 7)))
+                self.assertEqual({}, read_show_sources(str(output), date(2026, 12, 21)))
+
+    def test_dateless_cancellation_survives_a_run_without_the_original_announcement(self) -> None:
+        self.articles[self.notice] = Article(
+            "Apresentação cancelada",
+            "A apresentação foi cancelada. Todos os ingressos serão reembolsados integralmente.",
+            datetime(2026, 12, 5),
+            links=(self.announcement,),
+        )
+        self.listing.return_value = [("Leia agora", self.announcement), ("Leia agora", self.notice)]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "calendar.ics"
+            for listing in (
+                [("Leia agora", self.announcement), ("Leia agora", self.notice)],
+                [("Leia agora", self.other)],
+                [("Leia agora", self.announcement), ("Leia agora", self.other)],
+            ):
+                self.listing.return_value = listing
+                known = read_show_sources(str(output), date(2026, 12, 7))
+                events = get_show_candidates(known_sources=known)
+                self.assertFalse(any(
+                    event.source_url == self.announcement and not event.cancelled
+                    for event in events
+                ))
+                output.write_bytes(build_calendar([], events).to_ical())
+                self.assertIn(self.notice, read_show_sources(str(output), date(2026, 12, 7)))
 
     def test_full_refresh_preserves_then_cancels_an_announcement_outside_the_window(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
