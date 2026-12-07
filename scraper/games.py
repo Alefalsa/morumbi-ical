@@ -8,7 +8,7 @@ partida. Filtramos apenas as partidas cujo local é o MorumBIS.
 
 A página não expõe uma API JSON pública conhecida, então fazemos parsing
 de HTML. Como o site pode alterar nomes de classes CSS a qualquer momento,
-o parser abaixo NÃO depende de seletores CSS específicos: ele localiza os
+o parser abaixo não depende de nomes de classes CSS: ele localiza os
 "cards" de jogo a partir do padrão de texto (data DD/MM/AAAA) e sobe na
 árvore do DOM até achar o bloco que contém esse jogo, então extrai os
 times (via texto e/ou atributo alt das imagens dos escudos), placar,
@@ -112,14 +112,14 @@ def _extract_competition_and_year(lines: list[str], date_line_idx: int) -> tuple
     return "Jogo", None
 
 
-def _extract_venue(lines: list[str], date_line_idx: int) -> str:
-    # O local geralmente aparece na primeira linha não vazia depois da
-    # linha com a data/horário.
-    for ln in lines[date_line_idx + 1:]:
-        candidate = ln.lstrip("#").strip()
-        if candidate and "x" != candidate.lower():
-            return candidate
-    return "A definir"
+def _extract_venue(card: Tag) -> str:
+    venues = card.find_all("h4")
+    if len(venues) != 1:
+        raise ValueError("Estrutura de local não reconhecida no card de jogo.")
+    venue = venues[0].get_text(" ", strip=True).lstrip("#").strip()
+    if not venue:
+        raise ValueError("Local vazio no card de jogo.")
+    return venue
 
 
 def _extract_teams_and_score(
@@ -181,7 +181,9 @@ def parse_calendar_html(html: str) -> list[GameEvent]:
     for date_node in _find_date_text_nodes(soup):
         card = _climb_to_card(date_node)
         if card is None:
-            continue
+            raise ValueError("Data de jogo sem card reconhecido na agenda oficial.")
+        if len(card.find_all(string=DATE_RE)) != 1:
+            raise ValueError("Card de jogo contém múltiplas datas; verifique o parser.")
 
         lines = _lines_of(card)
         try:
@@ -192,14 +194,16 @@ def parse_calendar_html(html: str) -> list[GameEvent]:
         date_line = lines[date_line_idx]
         d = parse_br_date(date_line)
         if d is None:
-            continue
+            raise ValueError(f"Data de jogo inválida: {date_line}")
         hm = parse_br_time(date_line)
 
         competition, _year = _extract_competition_and_year(lines, date_line_idx)
-        venue = _extract_venue(lines, date_line_idx)
+        venue = _extract_venue(card)
         home, away, home_score, away_score = _extract_teams_and_score(
             card, lines, exclude={competition, venue, date_line}
         )
+        if "?" in (home, away):
+            raise ValueError(f"Times não reconhecidos no jogo de {d}.")
 
         ev = GameEvent(
             date=d,

@@ -22,12 +22,13 @@ import argparse
 import json
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, asdict
 from datetime import datetime, date as date_cls, timedelta
-from typing import Optional
+from typing import Iterable, Optional
 
 from bs4 import BeautifulSoup
-import dateparser
+import requests
 from dateparser.search import search_dates
 
 from .utils import fetch, get_session
@@ -57,10 +58,19 @@ class ShowEvent:
     confidence: str  # "alta" | "media" | "baixa"
     source_name: str = "São Paulo FC"
     note: Optional[str] = None
+    cancelled: bool = False
 
     @property
     def uid_key(self) -> str:
         return f"show-{self.date.isoformat()}-{self.title}".lower()
+
+
+@dataclass
+class Article:
+    title: str
+    body: str
+    published_at: Optional[datetime] = None
+    links: tuple[str, ...] = ()
 
 
 def _post_links_from_listing(html: str) -> list[tuple[str, str]]:
@@ -111,10 +121,17 @@ def _fetch_listing_pages(session, max_pages: int) -> list[tuple[str, str]]:
         url = EVENTOS_BASE if page == 1 else f"{EVENTOS_BASE}page/{page}/"
         try:
             resp = fetch(url, session=session)
+        except requests.HTTPError as exc:
+            if page > 1 and exc.response is not None and exc.response.status_code == 404:
+                logger.info("Fim da paginação de eventos na página %d.", page)
+                break
+            raise
         except Exception as exc:  # noqa: BLE001
             logger.warning("Não consegui buscar página %d de eventos: %s", page, exc)
             raise
         posts = _post_links_from_listing(resp.text)
+        if not posts:
+            raise ValueError(f"Nenhum post reconhecido na página {page} de eventos.")
         new_posts = [p for p in posts if p[1] not in seen_urls]
         if not new_posts:
             break
@@ -124,31 +141,50 @@ def _fetch_listing_pages(session, max_pages: int) -> list[tuple[str, str]]:
     return all_posts
 
 
-def _article_text(session, url: str) -> str:
-    """Extracts main article text, filtering out navigation/footer noise."""
-    resp = fetch(url, session=session)
+def _fetch_article(session, url: str, fallback_title: str) -> Optional[Article]:
+    try:
+        resp = fetch(url, session=session)
+    except requests.HTTPError as exc:
+        if exc.response is not None and exc.response.status_code in (404, 410):
+            logger.info("Fonte removida: %s", url)
+            return None
+        raise
     soup = BeautifulSoup(resp.text, "lxml")
-    
+    heading = soup.find("h1")
+    title = heading.get_text(" ", strip=True) if heading else fallback_title
+    if not title:
+        raise ValueError(f"Título de artigo não reconhecido: {url}")
+    published = soup.select_one('meta[property="article:published_time"], time[datetime]')
+    published_at = None
+    if published is not None:
+        value = published.get("content") or published.get("datetime")
+        if not isinstance(value, str):
+            raise ValueError(f"Data de publicação inválida em {url}")
+        published_at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+
     # Remove menus/rodapé óbvios
     for tag in soup.find_all(["nav", "footer", "header", "script", "style", "button"]):
         tag.decompose()
     
     # Try to find actual article content first
-    article = soup.find("article")
-    if article and len(article.get_text(strip=True)) > 100:
-        return article.get_text(" ", strip=True)
+    content = soup.find("article")
+    if not content or len(content.get_text(strip=True)) <= 100:
+        content = None
     
     # Fallback: get text from divs with class containing "content" or "post"
-    for selector in ["[class*='content']", "[class*='post']", "[class*='article']"]:
-        content = soup.select_one(selector)
-        if content:
-            text = content.get_text(" ", strip=True)
-            if len(text) > 100:
-                return text
-    
-    # Last resort (but less reliable)
-    main = soup.find("main") or soup
-    return main.get_text(" ", strip=True)
+    if content is None:
+        for selector in ["[class*='content']", "[class*='post']", "[class*='article']"]:
+            candidate = soup.select_one(selector)
+            if candidate and len(candidate.get_text(strip=True)) > 100:
+                content = candidate
+                break
+    if content is None:
+        content = soup.find("main") or soup
+    body = content.get_text(" ", strip=True)
+    if not body:
+        raise ValueError(f"Artigo sem texto reconhecido: {url}")
+    links = tuple(a["href"] for a in content.find_all("a", href=True))
+    return Article(title, body, published_at, links)
 
 
 def _confidence_for(text_lower: str) -> str:
@@ -167,6 +203,37 @@ _NOISE_SNIPPETS = {
 
 
 _PURE_TIME_RE = re.compile(r"^\d{1,2}h\d{0,2}$", re.IGNORECASE)
+_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+_RETROSPECTIVE_RE = re.compile(
+    r"\b(recebeu|receberam|aconteceu|aconteceram|reuniu|reuniram|"
+    r"foi realizado|foram realizados|foi um sucesso)\b", re.IGNORECASE,
+)
+_CANCELLED_RE = re.compile(
+    r"\b(cancelad[oa]s?|cancelamento|adiad[oa]s?|adiamento)\b", re.IGNORECASE,
+)
+_NOT_CANCELLED_RE = re.compile(
+    r"\bnão\b[^.!?]{0,40}\b(cancelad[oa]s?|adiad[oa]s?)\b", re.IGNORECASE,
+)
+_GENERIC_TITLE_WORDS = set(
+    "show shows evento eventos morumbi morumbis sao paulo estadio "
+    "cancelado cancelada cancelados canceladas cancelamento adiado adiada adiamento "
+    "dia dias dezembro janeiro fevereiro marco abril maio junho julho agosto setembro "
+    "outubro novembro ingressos ingresso confira informacoes sobre para pela pelo "
+    "com uma dos das que sera serao apresenta apresentacao anuncia turne tour".split()
+)
+
+
+def _title_terms(title: str) -> set[str]:
+    normalized = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    return {
+        word for word in re.findall(r"[a-z]+", normalized.lower())
+        if len(word) >= 3 and word not in _GENERIC_TITLE_WORDS
+    }
+
+
+def _is_cancelled_article(article: Article) -> bool:
+    text = _NOT_CANCELLED_RE.sub("", f"{article.title}. {article.body}")
+    return bool(_CANCELLED_RE.search(text))
 
 
 def _preprocess_for_dateparser(text: str) -> str:
@@ -176,7 +243,10 @@ def _preprocess_for_dateparser(text: str) -> str:
     return _DIA_PREFIX_RE.sub(r"\2", text)
 
 
-def _extract_dates(title: str, body: str, published_hint: Optional[datetime]) -> list[date_cls]:
+def _extract_dates(
+    title: str, body: str, published_hint: Optional[datetime],
+    min_date: Optional[date_cls] = None,
+) -> list[date_cls]:
     """Extracts dates from article text with heavy filtering against false positives.
     
     Skips:
@@ -188,6 +258,8 @@ def _extract_dates(title: str, body: str, published_hint: Optional[datetime]) ->
     # Skip if body is too short or looks like legal/policy content
     if len(body) < 50:
         return []
+    if _RETROSPECTIVE_RE.search(f"{title}. {body}"):
+        return []
     
     body_lower = body.lower()
     if any(w in body_lower for w in ["privacidade", "política", "termos", "cookie", "dados pessoais", "lgpd"]):
@@ -197,6 +269,7 @@ def _extract_dates(title: str, body: str, published_hint: Optional[datetime]) ->
     settings = {
         "PREFER_DATES_FROM": "future",
         "STRICT_PARSING": False,
+        "REQUIRE_PARTS": ["day", "month"],
         "RELATIVE_BASE": published_hint or datetime.now(),
     }
     try:
@@ -218,11 +291,13 @@ def _extract_dates(title: str, body: str, published_hint: Optional[datetime]) ->
             continue
         if _PURE_TIME_RE.match(snippet_norm):
             continue
+        if published_hint is None and not _YEAR_RE.search(snippet_norm):
+            continue
         
         d = dt.date() if isinstance(dt, datetime) else dt
         
         # Validate: date must be in the future and not absurdly far away
-        if d < today:
+        if d < (min_date or today):
             continue
         if d > max_future:
             continue
@@ -236,6 +311,7 @@ def _extract_dates(title: str, body: str, published_hint: Optional[datetime]) ->
 def get_show_candidates(
     max_pages: int = MAX_PAGES_DEFAULT,
     min_date: Optional[date_cls] = None,
+    known_sources: Iterable[str] = (),
 ) -> list[ShowEvent]:
     """Varre notícias de eventos e retorna candidatos a evento (TENTATIVE).
 
@@ -252,25 +328,34 @@ def get_show_candidates(
     logger.info("Posts de 'Eventos' encontrados: %d", len(posts))
     if not posts:
         raise ValueError("Nenhum post reconhecido na página de eventos; verifique o parser.")
+    listed_urls = {url for _, url in posts}
+    posts.extend(("", url) for url in dict.fromkeys(known_sources) if url not in listed_urls)
 
     candidates: list[ShowEvent] = []
     seen_keys = set()
+    articles: dict[str, Optional[Article]] = {}
+    notices: list[tuple[str, Article, list[date_cls]]] = []
 
     # First: Official São Paulo FC events
     for title, url in posts:
         try:
-            body = _article_text(session, url)
+            article = _fetch_article(session, url, title)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Falha ao buscar artigo %s: %s", url, exc)
             raise
-        if not body.strip():
-            raise ValueError(f"Artigo sem texto reconhecido: {url}")
+        articles[url] = article
+        if article is None:
+            continue
 
+        title, body = article.title, article.body
         text_lower = f"{title} {body}".lower()
         if not any(w in text_lower for w in EVENT_HINT_WORDS):
             continue
 
-        dates = _extract_dates(title, body, published_hint=None)
+        dates = _extract_dates(title, body, article.published_at, min_date=min_date)
+        if _is_cancelled_article(article):
+            notices.append((url, article, dates))
+            continue
         confidence = _confidence_for(text_lower)
 
         for d in dates:
@@ -288,6 +373,15 @@ def get_show_candidates(
         logger.info("Ticketed events encontrados: %d", len(ticketed))
         
         for t_ev in ticketed:
+            if t_ev.source != "Ticketmaster":
+                if t_ev.source_url not in articles:
+                    articles[t_ev.source_url] = _fetch_article(session, t_ev.source_url, t_ev.title)
+                article = articles[t_ev.source_url]
+                if article is None:
+                    continue
+                if _is_cancelled_article(article):
+                    notices.append((t_ev.source_url, article, [t_ev.date]))
+                    continue
             # Convert TicketedEvent to ShowEvent
             # Note: ics_writer will add 🎤 prefix, so we don't add it here
             ev = ShowEvent(
@@ -305,6 +399,30 @@ def get_show_candidates(
         logger.warning("Falha ao buscar eventos ticketados: %s", exc)
         raise
 
+    cancelled: list[ShowEvent] = []
+    for url, article, dates in notices:
+        matched = []
+        for event in candidates:
+            original = articles.get(event.source_url)
+            if original and original.published_at and article.published_at:
+                if original.published_at.date() > article.published_at.date():
+                    continue
+            linked = event.source_url == url or event.source_url in article.links
+            terms = _title_terms(event.title)
+            named = bool(terms) and terms <= _title_terms(article.title)
+            if linked or (event.date in dates and named):
+                matched.append(event)
+        removed = {event.uid_key for event in matched}
+        candidates = [event for event in candidates if event.uid_key not in removed]
+        # Keep future cancellation sources in metadata so notices aging out of
+        # the discovery window cannot resurrect the original announcement.
+        for day in sorted(set(dates) | {event.date for event in matched}):
+            cancelled.append(ShowEvent(
+                date=day, title=article.title, source_url=url,
+                confidence="alta", cancelled=True,
+            ))
+        logger.info("Aviso de cancelamento/adiamento: %s (%d eventos removidos)", url, len(matched))
+    candidates.extend(cancelled)
     candidates.sort(key=lambda e: e.date)
     return candidates
 

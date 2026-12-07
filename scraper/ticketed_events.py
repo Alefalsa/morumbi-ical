@@ -118,6 +118,8 @@ def get_ticketmaster_events(venue_name: str = "Morumbis") -> list[TicketedEvent]
             return []
         
         for event in data["_embedded"]["events"]:
+            if event.get("dates", {}).get("status", {}).get("code") in ("cancelled", "postponed"):
+                continue
             # Extract relevant info
             title = event.get("name", "Unknown")
             

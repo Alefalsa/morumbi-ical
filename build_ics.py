@@ -18,7 +18,7 @@ from datetime import date, timedelta
 
 from scraper.games import get_morumbi_games
 from scraper.shows import get_show_candidates, MAX_PAGES_DEFAULT
-from scraper.ics_writer import build_calendar, write_ics
+from scraper.ics_writer import build_calendar, read_show_sources, write_ics
 
 logging.basicConfig(
     level=logging.INFO,
@@ -52,12 +52,16 @@ def main() -> int:
     shows = []
     if not args.no_shows:
         try:
-            shows = get_show_candidates(max_pages=args.show_pages, min_date=min_date)
+            known_sources = read_show_sources(args.output, min_date)
+            shows = get_show_candidates(
+                max_pages=args.show_pages, min_date=min_date, known_sources=known_sources,
+            )
         except Exception as exc:  # noqa: BLE001
             logger.error("Falha ao buscar shows/eventos: %s", exc)
             return 1
 
-    if not games and not shows:
+    active_shows = sum(not show.cancelled for show in shows)
+    if not games and not active_shows:
         logger.info(
             "Fontes consultadas com sucesso, mas sem eventos no período. "
             "Publicando calendário vazio com a data da última verificação."
@@ -66,7 +70,7 @@ def main() -> int:
     cal = build_calendar(games, shows)
     write_ics(cal, args.output)
     logger.info("Arquivo gerado: %s (%d jogos, %d shows/eventos)",
-                args.output, len(games), len(shows))
+                args.output, len(games), active_shows)
     return 0
 
 

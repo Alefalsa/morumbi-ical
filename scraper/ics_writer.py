@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+import re
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Iterable
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from icalendar import Calendar, Event, vText
@@ -69,6 +72,7 @@ def _add_show_event(cal: Calendar, s: ShowEvent) -> None:
         desc_lines.append(s.note)
     desc_lines.append(f"Mais informações: {s.source_url}")
     ev.add("description", "\n".join(desc_lines))
+    ev.add("url", s.source_url)
     ev.add("location", "Estádio MorumBIS, Praça Roberto Gomes Pedrosa, 1, São Paulo - SP")
     ev.add("status", "TENTATIVE")
     cal.add_component(ev)
@@ -94,11 +98,54 @@ def build_calendar(games: Iterable[GameEvent], shows: Iterable[ShowEvent]) -> Ca
 
     n_shows = 0
     for s in shows:
+        if s.cancelled:
+            cal.add("x-morumbi-cancelled-source", vText(f"{s.date.isoformat()} {s.source_url}"))
+            continue
         _add_show_event(cal, s)
         n_shows += 1
 
     logger.info("ICS montado com %d jogos e %d eventos/shows (tentativos).", n_games, n_shows)
     return cal
+
+
+def read_show_sources(path: str, min_date: date) -> list[str]:
+    try:
+        content = Path(path).read_bytes()
+    except FileNotFoundError:
+        return []
+    calendar = Calendar.from_ical(content)
+    if calendar.errors:
+        raise ValueError(f"Calendário anterior inválido: {calendar.errors}")
+    sources: set[str] = set()
+    for event in calendar.walk("VEVENT"):
+        if not str(event.get("uid", "")).startswith("show-"):
+            continue
+        day = event.decoded("dtstart")
+        if isinstance(day, datetime):
+            day = day.date()
+        if not isinstance(day, date):
+            raise ValueError("Evento anterior sem data reconhecida.")
+        if day < min_date:
+            continue
+        url = str(event.get("url", ""))
+        if not url:
+            legacy = re.search(r"Mais informações:\s*(https?://\S+)", str(event.get("description", "")))
+            if legacy:
+                url = legacy.group(1)
+        if not url:
+            raise ValueError("Show anterior sem URL da fonte.")
+        sources.add(url)
+    cancellations = calendar.get("x-morumbi-cancelled-source", [])
+    if not isinstance(cancellations, list):
+        cancellations = [cancellations]
+    for value in cancellations:
+        day_text, url = vText.from_ical(str(value)).split(" ", 1)
+        if date.fromisoformat(day_text) >= min_date:
+            sources.add(url)
+    return sorted(
+        url for url in sources
+        if urlparse(url).hostname in ("www.saopaulofc.net", "saopaulofc.net")
+    )
 
 
 def write_ics(cal: Calendar, path: str) -> None:

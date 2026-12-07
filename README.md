@@ -22,6 +22,22 @@ substitui os eventos pela lista atual das fontes: eventos removidos das fontes
 ou fora do período deixam de constar no calendário. Se não houver eventos
 no período, publica um calendário vazio, com a verificação atualizada.
 
+As páginas recentes de notícias servem para descobrir shows. Fontes oficiais
+de shows futuros já publicados também são relidas a partir do `.ics` anterior,
+mesmo depois de saírem dessas páginas. Uma fonte que responde 404/410 é tratada
+como removida; erros de rede, permissão e servidor continuam interrompendo
+a atualização para preservar o calendário anterior.
+
+Avisos reconhecidos de cancelamento/adiamento não viram shows. Eles removem
+eventos associados pelo link da fonte ou pela data e pelos termos específicos
+do título; anúncios publicados em dias posteriores ao aviso não são removidos
+por ele. Os links dos avisos oficiais ficam nos metadados até as datas
+afetadas passarem, evitando que um anúncio antigo reapareça quando o aviso
+sair das páginas recentes. Fontes de eventos cadastrados manualmente também
+são consultadas novamente; eventos cancelados/adiados na API do Ticketmaster
+são ignorados. Um adiamento não inventa uma nova data: ela precisa constar
+de um anúncio válido ou da API.
+
 ---
 
 ## 1. Subir este projeto para um repositório seu no GitHub
@@ -84,7 +100,10 @@ python -m scraper.ticketed_events       # mostra eventos de fontes externas
 
 O parser de jogos (`scraper/games.py`) foi feito para não depender de
 classes CSS específicas — ele localiza os jogos pelo padrão de texto da
-data (`DD/MM/AAAA`) e sobe na árvore HTML até achar o bloco do jogo. Isso o
+data (`DD/MM/AAAA`) e sobe na árvore HTML até achar o bloco do jogo. O local
+precisa constar de um único cabeçalho `h4` dentro do card; texto extra antes
+dele não é interpretado como estádio. Cards com estrutura de local inválida,
+datas inválidas ou times não reconhecidos interrompem a atualização. Isso o
 torna resistente a pequenas mudanças visuais, mas uma reforma grande do site
 pode quebrá-lo. Para diagnosticar:
 
@@ -116,6 +135,13 @@ o scraper não consegue garantir que todos os eventos foram reconhecidos.
   esses eventos entram como `TENTATIVE`/"a confirmar": trate-os como um
   lembrete pra você ir confirmar no site oficial ou na notícia linkada, não
   como verdade absoluta.
+- Datas sem ano usam a data de publicação da notícia como referência, nunca
+  a data de cada nova execução. Sem metadados de publicação, exigimos ano
+  explícito na data extraída; relatos retrospectivos reconhecidos são
+  descartados. Cancelamentos e datas em texto livre continuam sendo
+  heurísticos: avisos sem ligação, identidade ou data suficientes podem
+  exigir ajuste manual. Uma notícia que não foi descoberta antes de sair
+  da janela de páginas recentes ainda pode passar despercebida.
 - O scraper de jogos depende de o site oficial continuar listando o nome
   do local da partida como "MorumBIS" (ou variações como "Morumbi"/"Cícero
   Pompeu de Toledo") — isso é tratado em `scraper/utils.py::VENUE_ALIASES`,
