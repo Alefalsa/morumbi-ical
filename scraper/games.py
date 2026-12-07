@@ -227,6 +227,8 @@ def get_morumbi_games() -> list[GameEvent]:
     resp = fetch(CALENDAR_URL, session=session)
     all_games = parse_calendar_html(resp.text)
     logger.info("Total de jogos encontrados na página: %d", len(all_games))
+    if not all_games:
+        raise ValueError("Nenhum jogo reconhecido na página oficial; verifique o parser.")
     morumbi_games = [g for g in all_games if is_morumbi_venue(g.venue)]
     logger.info("Jogos no MorumBIS: %d", len(morumbi_games))
     return morumbi_games

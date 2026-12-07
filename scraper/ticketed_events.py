@@ -94,7 +94,7 @@ def get_ticketmaster_events(venue_name: str = "Morumbis") -> list[TicketedEvent]
         import requests
     except ImportError:
         logger.warning("requests library required for Ticketmaster API")
-        return []
+        raise
 
     events = []
     try:
@@ -158,6 +158,7 @@ def get_ticketmaster_events(venue_name: str = "Morumbis") -> list[TicketedEvent]
         
     except Exception as exc:  # noqa: BLE001
         logger.warning("Error fetching Ticketmaster events: %s", exc)
+        raise
     
     return events
 

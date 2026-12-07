@@ -45,7 +45,7 @@ def main() -> int:
         games = get_morumbi_games()
     except Exception as exc:  # noqa: BLE001
         logger.error("Falha ao buscar jogos: %s", exc)
-        games = []
+        return 1
 
     games = [g for g in games if g.date >= min_date]
 
@@ -55,16 +55,13 @@ def main() -> int:
             shows = get_show_candidates(max_pages=args.show_pages, min_date=min_date)
         except Exception as exc:  # noqa: BLE001
             logger.error("Falha ao buscar shows/eventos: %s", exc)
-            shows = []
+            return 1
 
     if not games and not shows:
-        logger.error(
-            "Nenhum jogo nem show encontrado. Isso provavelmente indica que "
-            "o site oficial mudou de estrutura e o scraper precisa de ajuste "
-            "(veja README.md, seção 'Se o site mudar'). Mantendo o .ics "
-            "anterior sem sobrescrever para não publicar um calendário vazio."
+        logger.info(
+            "Fontes consultadas com sucesso, mas sem eventos no período. "
+            "Publicando calendário vazio com a data da última verificação."
         )
-        return 1
 
     cal = build_calendar(games, shows)
     write_ics(cal, args.output)

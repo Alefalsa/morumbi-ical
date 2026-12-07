@@ -4,8 +4,9 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 from typing import Iterable
+from zoneinfo import ZoneInfo
 
-from icalendar import Calendar, Event
+from icalendar import Calendar, Event, vText
 
 from .games import GameEvent
 from .shows import ShowEvent
@@ -74,11 +75,14 @@ def _add_show_event(cal: Calendar, s: ShowEvent) -> None:
 
 
 def build_calendar(games: Iterable[GameEvent], shows: Iterable[ShowEvent]) -> Calendar:
+    checked_at = datetime.now(ZoneInfo(TZID)).isoformat(timespec="seconds")
     cal = Calendar()
     cal.add("prodid", "-//morumbi-ical//github.com//")
     cal.add("version", "2.0")
     cal.add("x-wr-calname", CAL_NAME)
-    cal.add("x-wr-caldesc", CAL_DESC)
+    cal.add("x-wr-caldesc", vText(
+        f"{CAL_DESC}\nÚltima verificação bem-sucedida: {checked_at}"
+    ))
     cal.add("x-wr-timezone", TZID)
     cal.add("calscale", "GREGORIAN")
     cal.add("method", "PUBLISH")
@@ -98,5 +102,6 @@ def build_calendar(games: Iterable[GameEvent], shows: Iterable[ShowEvent]) -> Ca
 
 
 def write_ics(cal: Calendar, path: str) -> None:
+    content = cal.to_ical()
     with open(path, "wb") as f:
-        f.write(cal.to_ical())
+        f.write(content)

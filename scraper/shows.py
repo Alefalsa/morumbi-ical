@@ -113,7 +113,7 @@ def _fetch_listing_pages(session, max_pages: int) -> list[tuple[str, str]]:
             resp = fetch(url, session=session)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Não consegui buscar página %d de eventos: %s", page, exc)
-            break
+            raise
         posts = _post_links_from_listing(resp.text)
         new_posts = [p for p in posts if p[1] not in seen_urls]
         if not new_posts:
@@ -202,8 +202,8 @@ def _extract_dates(title: str, body: str, published_hint: Optional[datetime]) ->
     try:
         found = search_dates(text, languages=["pt"], settings=settings)
     except Exception as exc:  # noqa: BLE001
-        logger.debug("Falha ao extrair datas de texto: %s", exc)
-        return []
+        logger.error("Falha ao extrair datas de texto: %s", exc)
+        raise
     if not found:
         return []
 
@@ -250,6 +250,8 @@ def get_show_candidates(
 
     posts = _fetch_listing_pages(session, max_pages=max_pages)
     logger.info("Posts de 'Eventos' encontrados: %d", len(posts))
+    if not posts:
+        raise ValueError("Nenhum post reconhecido na página de eventos; verifique o parser.")
 
     candidates: list[ShowEvent] = []
     seen_keys = set()
@@ -260,7 +262,9 @@ def get_show_candidates(
             body = _article_text(session, url)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Falha ao buscar artigo %s: %s", url, exc)
-            continue
+            raise
+        if not body.strip():
+            raise ValueError(f"Artigo sem texto reconhecido: {url}")
 
         text_lower = f"{title} {body}".lower()
         if not any(w in text_lower for w in EVENT_HINT_WORDS):
@@ -299,6 +303,7 @@ def get_show_candidates(
                 seen_keys.add(ev.uid_key)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Falha ao buscar eventos ticketados: %s", exc)
+        raise
 
     candidates.sort(key=lambda e: e.date)
     return candidates

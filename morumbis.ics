@@ -6,17 +6,8 @@ METHOD:PUBLISH
 X-WR-CALDESC:Agenda do estádio MorumBIS (São Paulo FC). Jogos: fonte ofi
  cial (saopaulofc.net/calendario-de-jogos). Shows/eventos: extraídos de no
  tícias oficiais do clube de forma automática — datas marcadas como 'a 
- confirmar' podem estar incorretas, sempre confira o link da fonte.
+ confirmar' podem estar incorretas\, sempre confira o link da fonte.\nÚlti
+ ma verificação bem-sucedida: 2026-12-07T15:54:32-03:00
 X-WR-CALNAME:MorumBIS — Jogos e Eventos
 X-WR-TIMEZONE:America/Sao_Paulo
-BEGIN:VEVENT
-SUMMARY:⚽ São Paulo x Remo — Brasileirão
-DTSTART;TZID=America/Sao_Paulo:20261126T200000
-DTEND;TZID=America/Sao_Paulo:20261126T223000
-UID:game-2026-11-26-são paulo-remo@morumbi-ical
-DESCRIPTION:Competição: Brasileirão\nLocal: MorumBIS\nPlacar: 3 x 1
-LOCATION:Estádio MorumBIS\, Praça Roberto Gomes Pedrosa\, 1\, São Paulo
-  - SP
-STATUS:CONFIRMED
-END:VEVENT
 END:VCALENDAR

@@ -16,6 +16,12 @@ Um GitHub Actions roda isso todo dia e commita o `.ics` atualizado no
 repositório, então você assina a URL do arquivo no Google Calendar / Apple
 Calendar / Outlook e ele atualiza sozinho.
 
+A descrição do calendário inclui a data e hora da última verificação
+bem-sucedida, no fuso de São Paulo (com o deslocamento UTC). Cada atualização
+substitui os eventos pela lista atual das fontes: eventos removidos das fontes
+ou fora do período deixam de constar no calendário. Se não houver eventos
+no período, publica um calendário vazio, com a verificação atualizada.
+
 ---
 
 ## 1. Subir este projeto para um repositório seu no GitHub
@@ -92,10 +98,14 @@ o HTML de um card de jogo (botão direito → Inspecionar) e ajuste as
 funções `_climb_to_card`, `_extract_venue` ou `_extract_teams_and_score`
 em `scraper/games.py` de acordo com a nova estrutura.
 
-O workflow do GitHub Actions **não sobrescreve o `.ics` anterior** se o
-scraper não encontrar nada (jogos E shows vazios) — ele falha o job em vez
-de publicar um calendário vazio, então você vai ver o alerta de falha por
-e-mail/notificação do GitHub em vez de perder os dados silenciosamente.
+O workflow do GitHub Actions **não sobrescreve o `.ics` anterior** quando
+há falha ao consultar as fontes ou processar suas datas, ou quando o parser
+não reconhece nenhum jogo na agenda oficial (nem mesmo passado) ou nenhum
+post na categoria de eventos. Nesses casos, o job falha e a data da última
+verificação bem-sucedida permanece inalterada. Isso é diferente de consultar
+as fontes com sucesso e não encontrar eventos no período, o que é normal
+entre temporadas. Uma mudança parcial no HTML ainda pode passar despercebida;
+o scraper não consegue garantir que todos os eventos foram reconhecidos.
 
 ## Limitações conhecidas
 
