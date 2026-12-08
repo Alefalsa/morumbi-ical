@@ -2,9 +2,9 @@ name: Atualizar agenda do MorumBIS
 
 on:
   schedule:
-    # Todos os dias às 06:00 UTC (≈ 03:00 horário de São Paulo).
-    # Ajuste o horário se quiser atualizar com outra frequência.
-    - cron: "0 6 * * *"
+    # Todos os dias às 06:17 UTC (≈ 03:17 horário de São Paulo).
+    # Evita o pico de agendamentos no início da hora.
+    - cron: "17 6 * * *"
   workflow_dispatch: {}   # permite rodar manualmente na aba "Actions"
 
 permissions:

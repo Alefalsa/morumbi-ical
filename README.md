@@ -12,9 +12,9 @@ Gera automaticamente um arquivo `.ics` com:
   o link da fonte e, quando disponível, avisos de trânsito e bloqueios viários
   na descrição.
 
-Um GitHub Actions roda isso todo dia e commita o `.ics` atualizado no
-repositório, então você assina a URL do arquivo no Google Calendar / Apple
-Calendar / Outlook e ele atualiza sozinho.
+Um GitHub Actions roda isso todo dia às **03:17 de São Paulo (06:17 UTC)**
+e commita o `.ics` atualizado no repositório, então você assina a URL do
+arquivo no Google Calendar / Apple Calendar / Outlook e ele atualiza sozinho.
 
 A descrição do calendário inclui a data e hora da última verificação
 bem-sucedida, no fuso de São Paulo (com o deslocamento UTC). Cada atualização
