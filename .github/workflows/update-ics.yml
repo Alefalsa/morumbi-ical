@@ -10,9 +10,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: calendar-publication
+  cancel-in-progress: false
+
 jobs:
   update-ics:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout do repositório
         uses: actions/checkout@v5
@@ -25,8 +30,20 @@ jobs:
       - name: Instalar dependências
         run: pip install -r requirements.txt
 
+      - name: Rodar testes antes de publicar
+        run: python -m unittest discover -s tests -v
+
       - name: Rodar scraper e gerar morumbis.ics
-        run: python build_ics.py --output morumbis.ics
+        run: |
+          status=0
+          python build_ics.py --output morumbis.ics || status=$?
+          if [ "$status" -eq 75 ]; then
+            echo "::warning::Falha temporária nas fontes; nova tentativa em 60 segundos."
+            sleep 60
+            python build_ics.py --output morumbis.ics
+          else
+            exit "$status"
+          fi
 
       - name: Commitar e publicar o .ics atualizado (se houve mudança)
         run: |

@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+import requests
 from icalendar import Calendar
 
 from build_ics import main
@@ -50,20 +51,37 @@ class CalendarRefreshTest(unittest.TestCase):
 
     def test_source_failure_preserves_entire_previous_file(self) -> None:
         upcoming = ShowEvent(date(2026, 12, 10), "Show", "https://example.com", "alta")
+        failures = [
+            (ValueError("Invalid source structure"), 1),
+            (requests.Timeout("Timed out"), 75),
+            (requests.ConnectionError("Connection lost"), 75),
+            (requests.HTTPError("No response"), 1),
+        ]
+        for status in (408, 429, 500, 503, 599, 400, 401, 403, 404):
+            response = requests.Response()
+            response.status_code = status
+            failures.append((
+                requests.HTTPError(f"HTTP {status}", response=response),
+                75 if status in (408, 429, 500, 503, 599) else 1,
+            ))
         for source in ("get_morumbi_games", "get_show_candidates"):
-            with self.subTest(source=source), tempfile.TemporaryDirectory() as directory:
-                output = Path(directory) / "calendar.ics"
-                previous = build_calendar([], [upcoming]).to_ical()
-                output.write_bytes(previous)
+            for failure, expected_code in failures:
                 with (
-                    patch("sys.argv", ["build_ics.py", "--output", str(output)]),
-                    patch("build_ics.get_morumbi_games", return_value=[]),
-                    patch("build_ics.get_show_candidates", return_value=[upcoming]),
-                    patch(f"build_ics.{source}", side_effect=ValueError("Source failed")),
-                    self.assertLogs("morumbi_ical", level="ERROR"),
+                    self.subTest(source=source, failure=failure),
+                    tempfile.TemporaryDirectory() as directory,
                 ):
-                    self.assertEqual(1, main())
-                self.assertEqual(previous, output.read_bytes())
+                    output = Path(directory) / "calendar.ics"
+                    previous = build_calendar([], [upcoming]).to_ical()
+                    output.write_bytes(previous)
+                    with (
+                        patch("sys.argv", ["build_ics.py", "--output", str(output)]),
+                        patch("build_ics.get_morumbi_games", return_value=[]),
+                        patch("build_ics.get_show_candidates", return_value=[upcoming]),
+                        patch(f"build_ics.{source}", side_effect=failure),
+                        self.assertLogs("morumbi_ical", level="ERROR"),
+                    ):
+                        self.assertEqual(expected_code, main())
+                    self.assertEqual(previous, output.read_bytes())
 
     def test_serialization_failure_does_not_truncate_previous_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

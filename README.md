@@ -86,12 +86,27 @@ Todos esses apps verificam a URL periodicamente (geralmente algumas vezes
 por dia) e atualizam o calendário sozinhos — você não precisa reimportar o
 arquivo manualmente.
 
+## Confiabilidade
+
+- Os testes rodam em pushes e pull requests, sem consultar os sites reais.
+  Também rodam antes de cada geração automática, bloqueando a publicação
+  se houver regressões.
+- Publicações manuais e agendadas compartilham um grupo de concorrência:
+  não rodam simultaneamente nem cancelam uma publicação em andamento.
+- Cada execução de publicação tem limite de 15 minutos. Após as tentativas
+  HTTP normais, timeouts, erros de conexão e respostas HTTP 408, 429 ou 5xx
+  fazem o scraper sair com código **75**. O workflow espera **60 segundos**
+  e tenta a geração inteira mais uma vez. Falhas de parser e outras falhas
+  nas fontes saem com código **1**, sem essa repetição. Se a geração falhar,
+  o calendário publicado e sua data de verificação permanecem inalterados.
+
 ---
 
 ## Rodando localmente (sem GitHub Actions)
 
 ```bash
 pip install -r requirements.txt
+python -m unittest discover -s tests -v # testes locais, sem acesso às fontes
 python build_ics.py                     # gera morumbis.ics com jogos + shows
 python build_ics.py --no-shows          # só jogos (mais confiável)
 python -m scraper.games                 # só testa/imprime os jogos no MorumBIS
