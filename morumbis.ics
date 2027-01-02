@@ -7,7 +7,57 @@ X-WR-CALDESC:Agenda do estádio MorumBIS (São Paulo FC). Jogos: fonte ofi
  cial (saopaulofc.net/calendario-de-jogos). Shows/eventos: extraídos de no
  tícias oficiais do clube de forma automática — datas marcadas como 'a 
  confirmar' podem estar incorretas\, sempre confira o link da fonte.\nÚlti
- ma verificação bem-sucedida: 2027-01-01T12:03:09-03:00
+ ma verificação bem-sucedida: 2027-01-02T10:50:17-03:00
 X-WR-CALNAME:MorumBIS — Jogos e Eventos
 X-WR-TIMEZONE:America/Sao_Paulo
+BEGIN:VEVENT
+SUMMARY:⚽ Campeonato Paulista 2027 x Mirassol — Campeonato Paulista
+DTSTART;TZID=America/Sao_Paulo:20270110T203000
+DTEND;TZID=America/Sao_Paulo:20270110T230000
+UID:game-2027-01-10-campeonato paulista 2027-mirassol@morumbi-ical
+DESCRIPTION:Competição: Campeonato Paulista\nLocal: MorumBIS
+LOCATION:Estádio MorumBIS\, Praça Roberto Gomes Pedrosa\, 1\, São Paulo
+  - SP
+STATUS:CONFIRMED
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:⚽ São Paulo x Mirassol — Campeonato Paulista
+DTSTART;TZID=America/Sao_Paulo:20270110T203000
+DTEND;TZID=America/Sao_Paulo:20270110T230000
+UID:game-2027-01-10-são paulo-mirassol@morumbi-ical
+DESCRIPTION:Competição: Campeonato Paulista\nLocal: MorumBIS
+LOCATION:Estádio MorumBIS\, Praça Roberto Gomes Pedrosa\, 1\, São Paulo
+  - SP
+STATUS:CONFIRMED
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:⚽ São Paulo x Corinthians — Campeonato Paulista
+DTSTART;TZID=America/Sao_Paulo:20270117T203000
+DTEND;TZID=America/Sao_Paulo:20270117T230000
+UID:game-2027-01-17-são paulo-corinthians@morumbi-ical
+DESCRIPTION:Competição: Campeonato Paulista\nLocal: MorumBIS
+LOCATION:Estádio MorumBIS\, Praça Roberto Gomes Pedrosa\, 1\, São Paulo
+  - SP
+STATUS:CONFIRMED
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:⚽ São Paulo x Botafogo-SP — Campeonato Paulista
+DTSTART;TZID=America/Sao_Paulo:20270130T203000
+DTEND;TZID=America/Sao_Paulo:20270130T230000
+UID:game-2027-01-30-são paulo-botafogo-sp@morumbi-ical
+DESCRIPTION:Competição: Campeonato Paulista\nLocal: MorumBIS
+LOCATION:Estádio MorumBIS\, Praça Roberto Gomes Pedrosa\, 1\, São Paulo
+  - SP
+STATUS:CONFIRMED
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:⚽ São Paulo x Palmeiras — Campeonato Paulista
+DTSTART;TZID=America/Sao_Paulo:20270206T160000
+DTEND;TZID=America/Sao_Paulo:20270206T183000
+UID:game-2027-02-06-são paulo-palmeiras@morumbi-ical
+DESCRIPTION:Competição: Campeonato Paulista\nLocal: MorumBIS
+LOCATION:Estádio MorumBIS\, Praça Roberto Gomes Pedrosa\, 1\, São Paulo
+  - SP
+STATUS:CONFIRMED
+END:VEVENT
 END:VCALENDAR
